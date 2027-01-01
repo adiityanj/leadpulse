@@ -161,17 +161,23 @@ class Store:
         if not claim:
             return
         t, r = claim
+        delay = 0
         try:
             state, message = await asyncio.wait_for(self.sandbox(t, r), timeout=0.6)
-        except TimeoutError:
-            delay = 2 ** r["attempts"]
-            state, message = (
-                ("retry", f"Acknowledgement timed out · retry in {delay}s")
-                if r["attempts"] < 3
-                else ("exception", "Timeout budget exhausted")
-            )
         except Exception as exc:
-            state, message = "exception", "Connector error · " + type(exc).__name__
+            if isinstance(exc, TimeoutError):
+                message = "Acknowledgement timed out"
+            elif isinstance(exc, sqlite3.OperationalError) and is_busy(exc):
+                message = "Sandbox database busy"
+            else:
+                message = None
+            if message is None:
+                state, message = "exception", "Connector error · " + type(exc).__name__
+            elif r["attempts"] >= 3:
+                state, message = "exception", message + " · retry budget exhausted"
+            else:
+                delay = 2 ** r["attempts"]
+                state, message = "retry", f"{message} · retry in {delay}s"
         with self.tx() as db:
             current = self.get(db, t, r["id"])
             if current["state"] != "sending" or current["attempts"] != r["attempts"]:

@@ -1,4 +1,5 @@
 import asyncio
+import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 from uuid import uuid4
@@ -134,6 +135,43 @@ async def test_failures(client, sample, state, monkeypatch):
             assert db.execute("SELECT COUNT(*) FROM tickets").fetchone() == (1,)
     else:
         assert row["ticket"] is None
+
+
+async def test_busy_sandbox_retries_original_job(client, monkeypatch):
+    row = client.post("/requests", json=make()).json()
+    job = review(client, row).json()["job"]
+    store = client.app.state.store
+    sandbox = store.sandbox
+
+    async def contended(tenant, claimed):
+        with store.tx():
+            return await sandbox(tenant, claimed)
+
+    monkeypatch.setattr(store, "sandbox", contended)
+    await store.tick()
+    (waiting,) = store.rows("a")
+    assert waiting["state"] == "retry" and waiting["ticket"] is None
+    assert "busy" in waiting["history"][-1]["message"]
+    monkeypatch.setattr("showcase.store.time", lambda: waiting["due"])
+    await Store(store.path).tick()
+    (result,) = store.rows("a")
+    assert result["state"] == "delivered" and result["attempts"] == 2
+    assert result["ticket"]["id"] == job
+
+
+async def test_non_lock_sandbox_error_stops_without_exposing_details(client, monkeypatch):
+    row = client.post("/requests", json=make()).json()
+    review(client, row)
+    store = client.app.state.store
+
+    async def broken(*args):
+        raise sqlite3.OperationalError("internal detail")
+
+    monkeypatch.setattr(store, "sandbox", broken)
+    await store.tick()
+    (result,) = store.rows("a")
+    assert result["state"] == "exception" and result["attempts"] == 1
+    assert "internal detail" not in str(result["history"])
 
 
 async def test_crash(client, monkeypatch):

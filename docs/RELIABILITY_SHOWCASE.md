@@ -48,7 +48,7 @@ Browser / synthetic sample + consent + UUID
        v
   local polling worker -> sandbox tickets keyed by tenant + job
        | confirmed -> delivered
-       | lost acknowledgement -> backoff -> retry same job
+       | lost acknowledgement or busy sandbox -> backoff -> retry same job
        | permanent error or exhausted attempts -> staff exceptions
 ```
 
