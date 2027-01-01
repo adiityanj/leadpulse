@@ -64,6 +64,8 @@ The existing [callback form](../static/intake.html), [webhook and staff code](..
 
 ### Delivery semantics
 
+Overlapping submissions with the same tenant and event ID wait for the first intake to finish before checking for an existing decision. This avoids redundant suggestions within one desk process. A crash or failed write before the decision commits can still require another suggestion.
+
 Desk reads use a snapshot without reserving the writer. A busy database can return HTTP 503 with a one-second retry hint. Retry intake with the same event ID. In the desk, leave the sample selected and press **Submit request** again. For an uncertain review outcome, reload and check the history before retrying.
 
 SQLite BEGIN IMMEDIATE serializes local transitions. Approval and job assignment commit together. The worker polls every 250 ms and claims a five-second lease. The mock helpdesk commits separately with a unique tenant/job key. Timeout deliberately delays acknowledgement after commit beyond the 600 ms async deadline. Two- and four-second backoffs allow at most three attempts. An expired lease is reclaimable on restart. After exhaustion or simulated 422, inspect **Exceptions**, compare job and ticket and reconcile manually. Inbound replay never reopens an exception. The worker timeout covers the asynchronous connector wait. Synchronous local SQLite operations have their own lock timeout.

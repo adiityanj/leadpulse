@@ -1,5 +1,6 @@
 import asyncio
 import sqlite3
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from uuid import uuid4
@@ -97,6 +98,43 @@ def test_poisoned():
 def test_invalid(client, patch):
     assert client.post("/requests", json=make() | patch).status_code == 422
     assert not client.get("/desk").json()["rows"]
+
+
+async def test_overlapping_intake_runs_one_suggestion_per_tenant_and_id(tmp_path):
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    questions = []
+
+    class SlowFixture:
+        name = "slow-fixture"
+
+        async def suggest(self, text):
+            questions.append(text)
+            if len(questions) == 1:
+                entered.set()
+                await release.wait()
+            return decide(text)
+
+    app = create(tmp_path / "desk.db", {"synthetic-a": "a", "synthetic-b": "b"}, SlowFixture())
+    data = make()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver", headers=A
+    ) as c:
+        async with asyncio.timeout(5):
+            first = asyncio.create_task(c.post("/requests", json=data))
+            await entered.wait()
+            replay = asyncio.create_task(c.post("/requests", json=data))
+            conflict = asyncio.create_task(c.post("/requests", json=data | {"sample": "Unsafe"}))
+            # A different tenant must progress while the first decision is pending.
+            other = await c.post("/requests", headers=B, json=data)
+            release.set()
+            original, duplicate, rejected = await asyncio.gather(first, replay, conflict)
+
+    assert questions == [SAMPLES["Supported"]] * 2
+    assert other.status_code == original.status_code == duplicate.status_code == 200
+    assert rejected.status_code == 409
+    assert duplicate.json()["history"][:-1] == original.json()["history"]
+    assert len(app.state.store.rows("a")) == len(app.state.store.rows("b")) == 1
 
 
 def test_tenants(client):

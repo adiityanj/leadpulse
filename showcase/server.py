@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
+from weakref import WeakValueDictionary
 
 from fastapi import FastAPI, Depends, HTTPException, Header
 from fastapi.exceptions import RequestValidationError
@@ -63,6 +64,7 @@ class Review(BaseModel):
 def create(path, staff, provider=None, worker=True):
     store = Store(path)
     provider = provider or Fixture()
+    intake_locks = WeakValueDictionary()
 
     async def run():
         while True:
@@ -151,10 +153,14 @@ def create(path, staff, provider=None, worker=True):
     @app.post("/requests")
     async def submit(data: Input, t=Depends(tenant)):
         i = str(data.id)
-        with store.tx(write=False) as db:
-            existing = store.get(db, t, i)
-        decision = None if existing else await provider.suggest(SAMPLES[data.sample])
-        return store.intake(t, i, data.sample, decision, provider.name)
+        # Coalesce in-flight replays in this process. Waiters retain the lock
+        # until the last one exits. Never hold a SQLite transaction across await.
+        lock = intake_locks.setdefault((t, i), asyncio.Lock())
+        async with lock:
+            with store.tx(write=False) as db:
+                existing = store.get(db, t, i)
+            decision = None if existing else await provider.suggest(SAMPLES[data.sample])
+            return store.intake(t, i, data.sample, decision, provider.name)
 
     @app.post("/requests/{i}")
     async def review(i: UUID, data: Review, t=Depends(tenant)):
