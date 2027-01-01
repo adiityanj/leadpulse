@@ -22,6 +22,18 @@ Select **Supported**, check consent, submit and inspect the source before approv
 
 Evaluation overwrites the two tracked report files, using a temporary database. Run between demos. Timing and timestamp differences are expected. The evaluator exits nonzero on failed operational drills. Inspect the decision table for regressions separately.
 
+### Rejection regression checks
+
+After a web asset update, reload the desk and sign in again. Existing SQLite rows need no migration. In **Review**, the job field says **Awaiting approval**. Rejecting a request closes it immediately. The history shows **Rejected · no job created** with zero attempts and zero tickets. Replay preserves that state. A delivered or failed integration retains its actual job ID.
+
+The browser checks use a temporary SQLite file, a random loopback port, an ephemeral staff key and Playwright's headless Chromium. Playwright is an optional test dependency. Without the package, pytest skips the browser module. To include it in a fresh environment, run these commands before pytest.
+
+```powershell
+& $py -m pip install playwright==1.58.0
+& $py -m playwright install chromium --only-shell
+& $py -m pytest showcase -q -rs
+```
+
 ## What runs where
 
 ```text
@@ -67,8 +79,8 @@ GitHub main e9c9d5d was the base. The older local fix/pilot-readiness checkout d
 | Check | Result |
 |---|---|
 | Untouched base | 532 passed, 642 warnings |
-| Feature suite | 549 passed, 636 warnings on final run, including existing deprecation warnings |
-| Showcase only | 17 passed, including stale approval, rejection, exhausted backoff, simulated post-commit crash, isolation, invalid data and offline model failure |
+| Feature suite | 554 passed, 642 warnings including existing deprecation warnings. The browser and workflow tests were also rerun separately. |
+| Showcase only | 22 passed including 18 workflow tests and four browser cases. Rejection covered with and without a draft, after replay, reload and store restart. Approved cases check job IDs on success and permanent failure. |
 | Schema and code | Alembic upgrade head and check passed. Ruff check passed |
 | Original app | TestClient lifespan and /health returned 200 with database, migrations and Redis true. CRM worker false, intentionally stopped |
 | Chrome against python -m showcase | Supported approval, unknown routing and rejection, delayed acknowledgement, duplicate event, benchmark panel, edited permanent failure and exception filter passed. Checked mobile width at 390 px |
@@ -89,7 +101,24 @@ $env:REDIS_URL = 'redis://127.0.0.1:56389/0'
 
 [cases-v1](../showcase/cases-v1.psv) defines 10 development and 34 held-out questions. A required ID means quote that passage exactly. A dash means abstain. [operations-v1](../showcase/operations-v1.psv) adds 10 held-out API/worker drills using named sample inputs with the same intent/evidence labels as the corresponding development questions. The expected field gives the HTTP result or terminal outcome. The evaluator checks ticket and attempt counts where applicable. Development and evaluation were authored together, without tuning on held-out results. Some labels are debatable, including whether trial duration answers a personal end-date question. Preserve v1 when creating a new split.
 
-First-hit retrieval defaults to the trial passage on misses. Guarded rules check intent, detail and evidence. On 34 held-out questions exact matches rose from 14 to 28. Unsupported drafts fell from 19/19 to 2/19. Coverage fell from 34/34 to 14/34. Of 14 drafts, 12 cited the right answer. Three supported questions lost drafts, and one correct abstention had the wrong intent. All 34 require staff. Unsupported acceptance here means a proposed draft, never an outgoing message. Decision p50/p95 was 23.2/63.6 µs versus 47.4/106.3 µs in this run. No HTTP, inference or delivery timing is included. All 10 separate drills passed. These synthetic results cannot establish model quality or client impact.
+First-hit retrieval defaults to the trial passage on misses. Guarded rules check intent, detail and evidence. On 34 held-out questions exact matches rose from 14 to 28. Unsupported drafts fell from 19/19 to 2/19. Coverage fell from 34/34 to 14/34. Of 14 drafts, 12 cited the right answer. Three supported questions lost drafts, and one correct abstention had the wrong intent. All 34 require staff. Unsupported acceptance here means a proposed draft, never an outgoing message. The [report](../showcase/REPORT.md) measures decision latency only, excluding HTTP, inference and delivery. All 10 separate drills passed. These synthetic results cannot establish model quality or client impact.
+
+### Review of the six held-out misses
+
+The 1 January rerun kept the v1 cases, labels, FAQ and decision rules unchanged. All decisions and drill outcomes matched the prior run. The JSON now records the reason and retrieved IDs, and the report shows both intents so a correct abstention with a classification miss is visible.
+
+| Cases | Observation | Interpretation |
+|---|---|---|
+| Q30, Q31 | The system quoted trial duration for a retention question and invoice location for an address change. | Both quotes are authentic. Neither answers the requested operation. A topical match and question word alone are insufficient evidence. |
+| Q14 | The duration passage was retrieved but the system abstained on a personal end date. | Scored as a miss under v1. A duration alone cannot establish the date without a start date. Have an independent reviewer adjudicate the label before a future split. |
+| Q16, Q19 | The plural receipt query retrieved nothing. The singular query found the invoice passage but failed the detail check. | These are different failure stages. Also confirm whether the product actually treats receipts and invoices as equivalent. |
+| Q36 | The system abstained but classified a mixed trial and receipt question as trial only. | Safe action, incorrect intent. The second topic was missing at retrieval. |
+
+For a future iteration, collect independent development examples and have the policy owner define supported operations and required account context. Freeze a new unseen test set before changing the rules. Do not use these six cases to optimize v1.
+
+### Live evaluation status
+
+No Gemini request ran. The standalone desk uses a dedicated key and an explicit model ID. Its optional Gemini step can veto a proposed quote. It cannot restore a draft that the rules already withheld. The 44-question fixture command never contacts Gemini. The separate `python -m scripts.live_eval` command targets the original conversation scenarios, not this desk. It printed SKIP because the process lacked both `LIVE_EVAL=1` and `GEMINI_API_KEY`. A zero exit on that skip is not a passing benchmark. The conversation harness also requires disposable database and Redis URLs, CRM encryption, authentication enabled and outbound integrations disabled. Use only an authorized evaluation project and budget. No live quality, token cost or provider latency is established.
 
 ## Operations and release gates
 

@@ -31,6 +31,8 @@ def measure(data, baseline):
             dict(
                 **case,
                 actual=d.intent,
+                reason=d.reason,
+                sources=d.sources,
                 quote=d.answer,
                 citation=d.citation,
                 us=us,
@@ -104,7 +106,12 @@ def drill(c, store, case):
             "SELECT COUNT(*) FROM tickets WHERE tenant=? AND job=?", ("a", row["job"])
         ).fetchone()[0]
     expected_attempts = 0 if action == "reject" else 2 if data["sample"] == "Timeout" else 1
-    ok = count == int(case["expected"] == "delivered") and row["attempts"] == expected_attempts
+    ok = (
+        row["id"] == r["id"]
+        and count == int(case["expected"] == "delivered")
+        and row["attempts"] == expected_attempts
+        and (row["job"] is None) == (action == "reject")
+    )
     if scenario == "duplicate":
         ok = (
             ok
@@ -179,7 +186,9 @@ def main():
         "",
     ]
     lines.extend(
-        f"- {x['id']} · {x['text']} → {x['citation'] or 'abstained'} (expected {x['required']})"
+        f"- {x['id']} · {x['text']} → {x['actual']} / {x['citation'] or 'abstain'} "
+        f"(expected {x['intent']} / {x['required'] if x['required'] != '-' else 'abstain'}). "
+        f"{x['reason']}."
         for x in rows["held_guarded"]
         if not x["correct"]
     )
