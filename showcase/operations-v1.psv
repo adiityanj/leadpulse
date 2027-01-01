@@ -1,0 +1,11 @@
+id|split|sample|scenario|expected
+O1|held|Supported|duplicate|delivered
+O2|held|Timeout|duplicate|delivered
+O3|held|Unknown|consent|422
+O4|held|Conflict|bad_id|422
+O5|held|Supported|foreign_read|hidden
+O6|held|Permanent|foreign_write|404
+O7|held|Timeout|timeout|delivered
+O8|held|Permanent|reject_write|exception
+O9|held|Unknown|reject|rejected
+O10|held|Supported|extra_field|422

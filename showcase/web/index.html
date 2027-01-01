@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>LeadPulse · Reliability Showcase</title>
+    <link rel="stylesheet" href="/assets/style.css" />
+    <script defer src="/assets/desk.js"></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <strong
+          ><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+            <rect width="32" height="32" rx="9" fill="#8be1be" />
+            <path
+              d="M4 17h6l3-9 5 16 3-9h7"
+              fill="none"
+              stroke="#123836"
+              stroke-width="2.5"
+            />
+          </svg>
+          LeadPulse</strong
+        >
+        Reliability Showcase
+      </div>
+      <span id="mode">Local review desk</span>
+    </header>
+    <form id="login" class="card">
+      <small>STAFF ACCESS</small>
+      <h1>Open the review desk</h1>
+      <p>Use the temporary key from your local terminal.</p>
+      <label
+        >Staff key<input
+          type="password"
+          required
+          id="key"
+          autocomplete="off" /></label
+      ><button class="primary">Open desk →</button>
+    </form>
+    <p role="alert" id="error" hidden></p>
+    <main hidden>
+      <nav>
+        <div>
+          <small>KITEBOARD / SYNTHETIC WORKSPACE</small>
+          <h1>Request desk</h1>
+        </div>
+        <div>
+          <button id="bench">Evaluation ↗</button>
+          <button id="lock">Lock</button>
+        </div>
+      </nav>
+      <div class="grid">
+        <aside>
+          <section class="card">
+            <h2>New request</h2>
+            <div id="choices"></div>
+            <p id="preview"></p>
+            <label class="check"
+              ><input type="checkbox" id="consent" /> I consent to this
+              synthetic intake.</label
+            >
+            <button class="primary full" id="submit">Submit request →</button>
+          </section>
+          <section class="card">
+            <h2>Queue <span id="total"></span></h2>
+            <select id="filter" aria-label="Filter queue">
+              <option value="">All requests</option>
+              <option value="review">Needs review</option>
+              <option value="exception">Exceptions</option>
+            </select>
+            <div id="items"></div>
+          </section>
+        </aside>
+        <div>
+          <section class="card" id="review">
+            <small>STAFF REVIEW</small>
+            <h2>Select a sample to begin</h2>
+            <p>Only approved responses reach the local sandbox.</p>
+          </section>
+          <section class="card" id="trace" hidden></section>
+        </div>
+      </div>
+      <footer>
+        Synthetic data only · Local sandbox · No customer messages
+      </footer>
+    </main>
+    <dialog id="report" aria-labelledby="report-title">
+      <button id="close" autofocus>Close</button>
+      <small>SAVED BENCHMARK · 1 JAN 2027</small>
+      <h2 id="report-title">Evidence checks</h2>
+      <p>34 held-out synthetic questions · Staff review required for every request</p>
+      <table aria-label="Held-out decisions by method">
+        <thead>
+          <tr>
+            <th scope="col">Measure</th>
+            <th scope="col"><span>Fixture</span>First hit</th>
+            <th scope="col"><span>Fixture</span>Rules</th>
+            <th scope="col"><span>Hybrid</span>Rules + Gemini</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Correct decisions</th><td>14/34</td><td>28/34</td><td>30/34</td></tr>
+          <tr><th scope="row">Unsupported drafts</th><td>19/19</td><td>2/19</td><td>0/19</td></tr>
+          <tr><th scope="row">Draft coverage</th><td>34/34</td><td>14/34</td><td>12/34</td></tr>
+          <tr><th scope="row">Valid citations per draft</th><td>14/34</td><td>12/14</td><td>12/12</td></tr>
+        </tbody>
+      </table>
+      <p class="definition">Correct means the intent and the cited answer or decision to abstain both matched the label. Of 34 questions, 19 required abstention.</p>
+      <section class="model-result">
+        <small>LIVE MODEL RUN · GEMINI 3.5 FLASH-LITE</small>
+        <h3>Gemini blocked 2 of 14 proposed drafts</h3>
+        <p>The rules withheld 20 replies. Gemini reviewed the other 14 and kept all 12 supported drafts. It blocked a trial-length answer to a data retention question and an invoice-location answer to an address-change question.</p>
+        <p><b>14 held-out calls</b> · Median 962 ms · p95 3,092.2 ms</p>
+      </section>
+      <p class="definition">Four misses remained. The rules withheld three drafts the labels called for and misclassified one other question. This single synthetic run cannot predict client results.</p>
+      <details>
+        <summary>Run details and local tests</summary>
+        <p>Across 44 questions, Gemini checked 17 drafts (3 development, 14 held out). The other 27 received no model call. Both rules and hybrid scored 10/10 on development cases.</p>
+        <p>Full run · 727 tokens (710 input, 17 output). Billed cost unavailable. Model timing excludes pacing and delivery. With 14 calls, p95 is the slowest call.</p>
+        <h3>Local fixture · no model calls</h3>
+        <p id="metrics"></p>
+        <p id="drills"></p>
+        <p id="test-status">Showcase tests · 29 passed on 1 Jan 2027, including 5 browser tests.</p>
+      </details>
+    </dialog>
+  </body>
+</html>
