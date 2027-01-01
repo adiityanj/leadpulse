@@ -137,6 +137,48 @@ async def test_crash(client, monkeypatch):
     )
 
 
+async def test_late_attempt_cannot_overwrite_recovered_delivery(client, monkeypatch):
+    row = client.post("/requests", json=make()).json()
+    job = review(client, row).json()["job"]
+    original = client.app.state.store
+    restarted = Store(original.path)
+
+    async def late_failure(tenant, claimed):
+        # The first worker stalls past its lease. Another worker finishes the job.
+        monkeypatch.setattr("showcase.store.time", lambda: claimed["due"])
+        await restarted.tick()
+        return "exception", "Stale result"
+
+    monkeypatch.setattr(original, "sandbox", late_failure)
+    await original.tick()
+    (result,) = restarted.rows("a")
+    assert result["state"] == "delivered" and result["attempts"] == 2
+    assert result["job"] == result["ticket"]["id"] == job
+    assert result["history"][-1]["message"] == "Sandbox created ticket"
+
+
+async def test_final_lease_expiry_preserves_ticket_for_reconciliation(client, monkeypatch):
+    data = make()
+    row = client.post("/requests", json=data).json()
+    job = review(client, row).json()["job"]
+    store = client.app.state.store
+    for attempt in range(1, 4):
+        tenant, claimed = store.claim()
+        assert claimed["attempts"] == attempt and claimed["job"] == job
+        assert store.claim() is None
+        if attempt == 3:
+            await store.sandbox(tenant, claimed)  # Lost the final acknowledgement.
+        monkeypatch.setattr("showcase.store.time", lambda now=claimed["due"]: now)
+        store = Store(store.path)
+
+    await store.tick()
+    replay = client.post("/requests", json=data).json()
+    assert replay["state"] == "exception" and store.claim() is None
+    (result,) = store.rows("a")
+    assert result["attempts"] == 3 and result["ticket"]["id"] == job
+    assert result["history"][-2]["message"] == "Lease expired · reconcile sandbox"
+
+
 async def test_exhaustion(client, monkeypatch):
     r = client.post("/requests", json=make()).json()
     review(client, r)
