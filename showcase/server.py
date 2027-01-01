@@ -3,6 +3,7 @@ import json
 import logging
 import re
 import secrets
+import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
@@ -16,7 +17,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, ConfigDict, StrictBool, field_validator
 
 from .policy import SAMPLES, FAQ, Fixture
-from .store import Store
+from .store import Store, is_busy
 
 ROOT = Path(__file__).parent
 
@@ -109,6 +110,16 @@ def create(path, staff, provider=None, worker=True):
     async def invalid(request, exc):
         return JSONResponse({"detail": "Check consent, sample and synthetic fields."}, 422)
 
+    @app.exception_handler(sqlite3.OperationalError)
+    async def unavailable(request, exc):
+        if not is_busy(exc):
+            raise exc
+        return JSONResponse(
+            {"detail": "Local database busy. Retry the same request."},
+            status_code=503,
+            headers={"Retry-After": "1"},
+        )
+
     def tenant(authorization: str = Header("")):
         for token, org in staff.items():
             if token and secrets.compare_digest(
@@ -140,7 +151,7 @@ def create(path, staff, provider=None, worker=True):
     @app.post("/requests")
     async def submit(data: Input, t=Depends(tenant)):
         i = str(data.id)
-        with store.tx() as db:
+        with store.tx(write=False) as db:
             existing = store.get(db, t, i)
         decision = None if existing else await provider.suggest(SAMPLES[data.sample])
         return store.intake(t, i, data.sample, decision, provider.name)

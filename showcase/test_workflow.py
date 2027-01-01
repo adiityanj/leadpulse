@@ -26,6 +26,21 @@ def review(c, r, action="approve", **changes):
     return c.post("/requests/" + r["id"], json=data | changes)
 
 
+def test_busy_writer_allows_desk_reads_and_retry_of_same_event(client):
+    data = make()
+    store = client.app.state.store
+    with store.tx():
+        assert client.get("/desk").json()["rows"] == []
+        blocked = client.post("/requests", json=data)
+        assert blocked.status_code == 503
+        assert blocked.headers["retry-after"] == "1"
+        assert "retry" in blocked.json()["detail"].lower()
+    assert store.rows("a") == []
+    assert client.post("/requests", json=data).status_code == 200
+    (row,) = store.rows("a")
+    assert row["id"] == data["id"] and len(row["history"]) == 2
+
+
 def test_staff(client):
     data = make()
     r = client.post("/requests", json=data).json()
