@@ -179,50 +179,28 @@ $("submit").onclick = () => {
   pending ??= crypto.randomUUID();
   write("/requests", { id: pending, sample, consent: true });
 };
+// The matched benchmark in the dialog stays fixed when the fixture is rerun.
 $("bench").onclick = () => {
   const s = desk.report;
-  if (!s) {
-    warn("Run python -m showcase.evaluate first.");
-    return;
+  if (s) {
+    const describe = (name, x) =>
+      `${name} ${x.correct}/${x.n} correct, ${x.p50_us} / ${x.p95_us} µs.`;
+    $("metrics").textContent = [
+      s.run.slice(0, 10), "· Decision time p50 / p95, excluding HTTP and delivery.",
+      describe("First hit", s.held_baseline),
+      describe("Rules", s.held_guarded),
+    ].join(" ");
+    $("drills").textContent =
+      `Sandbox drills ${s.operations.join("/")} passed · ` +
+      `Duplicates blocked ${s.duplicate.join("/")} · ` +
+      `Timeouts recovered ${s.timeout.join("/")} · ` +
+      `Exceptions identified ${s.reject_write.join("/")}`;
+  } else {
+    $("metrics").textContent = "Local report unavailable. Run python -m showcase.evaluate.";
+    $("drills").textContent = "";
   }
-  const a = s.held_baseline,
-    b = s.held_guarded;
-  const metrics = [
-    ["Correct", (x) => x.correct + "/" + x.n],
-    ["Unsupported drafts", (x) => x.unsafe_drafts + "/" + x.unsupported],
-    ["Draft coverage", (x) => x.coverage + "/" + x.n],
-    ["Valid evidence", (x) => x.valid + "/" + x.coverage],
-    ["Staff gate", (x) => x.review + "/" + x.n],
-    ["p50 / p95 µs", (x) => x.p50_us + " / " + x.p95_us],
-  ];
-  $("metrics").innerHTML =
-    "<p>" +
-    s.run.slice(0, 10) +
-    " · " +
-    s.mode +
-    " · held-out decisions only</p><table><tr><th>Measure</th><th>First hit</th><th>Guarded</th></tr>" +
-    metrics
-      .map(
-        ([name, f]) =>
-          "<tr><td>" +
-          name +
-          "</td><td>" +
-          f(a) +
-          "</td><td>" +
-          f(b) +
-          "</td></tr>",
-      )
-      .join("") +
-    "</table><p>Workflow drills " +
-    s.operations.join("/") +
-    " passed · duplicates " +
-    s.duplicate.join("/") +
-    " blocked · retries " +
-    s.timeout.join("/") +
-    " recovered · exceptions " +
-    s.reject_write.join("/") +
-    " identified.</p><p>Showcase pytest snapshot · 22 passed on 1 Jan 2027, including 4 browser tests.</p><p>Rule-based simulation. Timings exclude HTTP and delivery. Live model evaluation pending.</p>";
   $("report").showModal();
+  $("report").scrollTop = 0;
 };
 $("close").onclick = () => $("report").close();
 setInterval(async () => {

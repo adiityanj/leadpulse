@@ -1,15 +1,24 @@
 # A two-minute agency walkthrough
 
-Before sharing your screen, run `python -m showcase --db rehearsal.db`, open http://127.0.0.1:8765 and paste the temporary staff key privately. Share only the browser tab. Confirm **fixture-v1**. Use a fresh file for each rehearsal. For every new sample, check **I consent to this synthetic intake** and click **Submit request**.
+Before sharing your screen, run `python -m showcase --db rehearsal.db` with a fresh filename. Open http://127.0.0.1:8765 and paste the temporary staff key privately. Share only the browser tab. Confirm **fixture-v1**. This rehearsal runs locally. **Evaluation ↗** shows a saved comparison from 1 January 2027, including a separate live Gemini run. Opening it makes no model calls.
+
+For every new sample, check **I consent to this synthetic intake** and click **Submit request**.
 
 | Time | Screen action | Narration |
 |---|---|---|
-| 0–15 s | Choose **Supported** and submit. | “Imagine your client asks how long a trial lasts. Kiteboard is fictional. This is LeadPulse running locally with synthetic requests and a fixed FAQ. I’m testing what happens between an answer and an integration.” |
-| 15–34 s | Point to **KB-01**, the draft and zero tickets. Click **Approve → sandbox**. Scroll to **Event history**. | “The draft quotes the 14-day policy. Staff can change the response, send it to another team or reject it. Only approval creates the job. The local helpdesk now shows one ticket. Nobody received a message.” |
-| 34–51 s | Submit **Unknown**. Choose **Specialist** and click **Save edits**. | “The incoming question is about hosting in India. There is no approved source for that, so the draft is empty. I can leave it with a specialist. You can inspect the routing decision here.” |
-| 51–78 s | Submit **Timeout**, approve and scroll down. Wait for **Delivered**. Point to the job ID. | “Here the sandbox saved the invoice response but lost its acknowledgement. The worker times out, waits two seconds and retries with the same job ID. The connector finds the existing ticket. You can see two attempts and one record.” |
-| 78–91 s | Click **Replay duplicate**. Show the final event and ticket count. | “That was a delivery retry. Now I’m replaying the original inbound event. It keeps the same request and the same ticket. This depends on a stable event ID and a destination that enforces it.” |
-| 91–114 s | Click **Evaluation ↗**. Point to correct answers, unsupported drafts and coverage. | “On 34 held-out synthetic decisions, exact matches went from 14 to 28. Unsupported drafts dropped from 19 to two, but coverage fell to 14 drafts. These are fixture mechanics. Model quality and your actual failure rate are still open questions. Which failure would you want us to reproduce first?” |
+| 0–12 s | Choose **Supported** and submit. Point to **fixture-v1**. | “This local demo uses synthetic requests for a fictional company. Let’s follow a question from the FAQ to the helpdesk.” |
+| 12–28 s | Point to **KB-01**, the draft and zero tickets. Click **Approve → sandbox**. Scroll to **Event history**. | “The draft quotes the 14-day policy. Staff can edit, reroute or reject it. Approval creates the job. Now the sandbox has one ticket. Nobody received a message.” |
+| 28–43 s | Submit **Unknown**. Select **Specialist** and **Save edits**. | “The FAQ says nothing about hosting in India. The draft stays blank, and a specialist can take over. That decision is recorded here.” |
+| 43–65 s | Submit **Timeout**, approve and scroll down. Wait for **Delivered**. Point to the job ID. | “The sandbox saved the invoice response but lost the confirmation. The worker waits two seconds and retries with the same job ID. The connector finds the original ticket. Two attempts, one record.” |
+| 65–77 s | Click **Replay duplicate**. Show the final event and ticket count. | “Now the original webhook arrives again. The request ID catches that duplicate before it can create another job.” |
+| 77–98 s | Click **Evaluation ↗**. Follow **Correct decisions** across the three columns. | “Here’s a saved benchmark on 34 held-out synthetic questions. First-hit retrieval got 14 decisions right. Our rules got 28. In a separate live run, Gemini checked only the 14 drafts the rules proposed. Together they scored 30 out of 34.” |
+| 98–118 s | Point to **Unsupported drafts**, **Draft coverage** and the Gemini finding. | “Gemini blocked both unsupported drafts and kept all 12 supported ones. For example, a trial length doesn’t answer a data retention question. We still missed four decisions. This is one small test. Which failure should we reproduce in your workflow?” |
+
+### If the founder asks for the numbers
+
+Expand **Run details and local tests**. The 44 questions comprised 10 development cases and 34 held-out cases. The model reviewed 3 development drafts and 14 held-out drafts, using 727 tokens across the completed run. The other 27 cases stopped at the rules. Billed cost was unavailable. Median model-check time was 962 ms across 14 held-out calls. The p95 of 3,092.2 ms is the slowest of those calls, excluding pacing and delivery.
+
+The combined score requires both the right intent and the right citation or abstention. The remaining misses were three withheld drafts on questions labeled answerable and one incorrect intent despite a correct abstention. Zero unsupported drafts were observed among 19 questions that required abstention. Only two of those reached Gemini. The 10 local workflow drills are separate from the model benchmark. Keep human review in place.
 
 **Optional follow-up.** Close the evaluation. Submit **Permanent**, approve and select **Exceptions** in Queue. The simulated 422 leaves zero tickets and a staff reconciliation event. **Conflict** shows two incompatible policies. Both paths are safe to explain without switching on a model.
 

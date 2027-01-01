@@ -13,7 +13,7 @@ $py = ".\.venv\Scripts\python.exe"
 
 Open http://127.0.0.1:8765 and paste the one-session staff key printed in the private terminal. Keep the terminal off screen. The key grants local demo staff access until the process exits. Lock clears the browser's in-memory copy. Use Ctrl+C to stop. Use `--port 8770 --db rehearsal.db` to start a separate rehearsal. Keep one process per file. Use a new filename for a clean desk.
 
-Select **Supported**, check consent, submit and inspect the source before approval. **Unknown** leaves a blank draft. Use **Save edits** for routing or draft changes. **Reject** is terminal. **Timeout** requires approval, then retries automatically. **Replay duplicate** sends the same event ID. Submitting a new sample creates a fresh ID even when the text matches. **Permanent** enters **Exceptions** after approval. **Evaluation** reads the latest local JSON on desk refresh. Its dated pytest snapshot is static.
+Select **Supported**, check consent, submit and inspect the source before approval. **Unknown** leaves a blank draft. Use **Save edits** for routing or draft changes. **Reject** is terminal. **Timeout** requires approval, then retries automatically. **Replay duplicate** sends the same event ID. Submitting a new sample creates a fresh ID even when the text matches. **Permanent** enters **Exceptions** after approval. **Evaluation** displays a dated, aggregate-only comparison. Expand **Run details and local tests** for the latest fixture timings and sandbox drills from the local report, plus a dated pytest count. Opening the panel does not contact Google. Neither rerunning the fixture nor starting the desk with a different provider replaces the saved comparison.
 
 ```powershell
 & $py -m pytest showcase -q
@@ -70,7 +70,7 @@ This demonstrates idempotent effects for retained IDs in a shared local file. Th
 
 ### Optional model
 
-Only after explicit billing and data authorization, start `python -m showcase --gemini-model MODEL_ID` in a clean environment and provide a dedicated key at the private prompt. The provider may veto a supported quote. Only the built-in question and quote go into the model prompt. Non-YES output or failure abstains. Local rules still handle all unsupported samples. Live inference can incur charges. No real key, model call, comparison, cost estimate or provider acceptance was verified here. The benchmark always uses fixture-v1. Never add real data, secrets or trace exports. Rotate a temporary staff key by restarting without SHOWCASE_STAFF_KEY. If using that optional override, inject a unique random value through a private process environment.
+The default desk needs no Gemini credentials. With data and billing authorization, run `python -m showcase --gemini-model MODEL_ID` in a clean environment and enter a dedicated key privately. The model checks only the built-in question and proposed quote. It can veto a draft, but cannot recover a draft that the rules withheld. Non-YES output or provider failure leads to abstention. No staff edits go to the model. Keep secrets and trace exports private. Restart without SHOWCASE_STAFF_KEY to rotate the temporary staff key.
 
 ## Verification on 1 January 2027
 
@@ -79,8 +79,8 @@ GitHub main e9c9d5d was the base. The older local fix/pilot-readiness checkout d
 | Check | Result |
 |---|---|
 | Untouched base | 532 passed, 642 warnings |
-| Feature suite | 554 passed, 642 warnings including existing deprecation warnings. The browser and workflow tests were also rerun separately. |
-| Showcase only | 22 passed including 18 workflow tests and four browser cases. Rejection covered with and without a draft, after replay, reload and store restart. Approved cases check job IDs on success and permanent failure. |
+| Feature suite | 561 passed, 642 warnings including existing deprecation warnings. The browser and workflow tests were also rerun separately. |
+| Showcase only | 29 passed including 18 workflow tests, six offline evaluator tests and five browser tests. These cover rejection, replay, reload, store restart, job IDs, the benchmark table, mobile width and opening the panel without network calls. |
 | Schema and code | Alembic upgrade head and check passed. Ruff check passed |
 | Original app | TestClient lifespan and /health returned 200 with database, migrations and Redis true. CRM worker false, intentionally stopped |
 | Chrome against python -m showcase | Supported approval, unknown routing and rejection, delayed acknowledgement, duplicate event, benchmark panel, edited permanent failure and exception filter passed. Checked mobile width at 390 px |
@@ -118,7 +118,22 @@ For a future iteration, collect independent development examples and have the po
 
 ### Live evaluation status
 
-No Gemini request ran. The standalone desk uses a dedicated key and an explicit model ID. Its optional Gemini step can veto a proposed quote. It cannot restore a draft that the rules already withheld. The 44-question fixture command never contacts Gemini. The separate `python -m scripts.live_eval` command targets the original conversation scenarios, not this desk. It printed SKIP because the process lacked both `LIVE_EVAL=1` and `GEMINI_API_KEY`. A zero exit on that skip is not a passing benchmark. The conversation harness also requires disposable database and Redis URLs, CRM encryption, authentication enabled and outbound integrations disabled. Use only an authorized evaluation project and budget. No live quality, token cost or provider latency is established.
+The panel records one completed synthetic run on 1 January 2027 with Gemini 3.5 Flash-Lite. The fixture command remains entirely local. The separate live evaluator checks candidate quotes and has no connection to the delivery worker.
+
+| Group | Decisions | Rules correct | Gemini checks | Vetoes | Rules + Gemini correct |
+|---|---:|---:|---:|---:|---:|
+| Development | 10 | 10 | 3 | 0 | 10 |
+| Held out | 34 | 28 | 14 | 2 | 30 |
+
+Gemini declined Q30 and Q31. The 12 other held-out drafts retained valid citations. The combined workflow proposed 12/34 drafts and produced zero unsupported drafts among the 19 questions labeled for abstention. Rules had already withheld 17 of those 19. Q14, Q16, Q19 and Q36 remained misses because the rules produced no candidate. This is a single small, internally labeled test of a combined system. It does not establish standalone model accuracy, production safety or future error rates.
+
+Median and nearest-rank p95 over the 14 held-out model checks were 962 ms and 3,092.2 ms. The latter is the maximum in this sample. The completed run used 710 input and 17 output tokens across all 17 calls. Billed cost was unavailable. Excluded runs include two authentication failures and the one-question smoke test.
+
+#### Reproduction
+
+Run `python -m showcase.evaluate_gemini --check` for an offline dataset check. For an authorized, potentially billable repeat, use `python -m showcase.evaluate_gemini` in a private interactive terminal without a .env file. Type TEST, paste the dedicated key once into the hidden prompt and review Q1. Type RUN to continue or press Enter to stop. The optional `--single` flag stops after Q1. No credentials belong in command arguments, browser fields, source files or chat.
+
+The evaluator saves private results outside the web assets in the Git-ignored `docs/eval/results/` folder. Keep these files local. For any future update, verify complete status, 44 matching case IDs, frozen labels, identical fixture decisions and 17 completed checks. Update only the reviewed aggregate figures in the dialog, script and tests together. Never serve a raw report. The repository's separate `python -m scripts.live_eval` conversation suite is outside this benchmark.
 
 ## Operations and release gates
 
@@ -127,7 +142,7 @@ Stop the process and wait for exit before copying the local .db. Keep the backup
 Rollback by stopping the showcase and using the original checkout or switching this clean clone back to main. No pilot migration, service reconfiguration or database downgrade is needed. See [runbook](RUNBOOK.md), [compliance](COMPLIANCE.md), [backup and restore](backup-restore.md) and [staging acceptance](STAGING_ACCEPTANCE.md) for the actual application.
 
 - **Pass** · Local synthetic presentation and rerunnable fixture suite.
-- **Fail** · Zero unsupported drafts. Two remain. Retain human supervision.
+- **Observed** · The fixture produced two unsupported drafts. Gemini blocked both in this synthetic run. Retain human supervision.
 - **Pending** · Verify inbox receipt, provider-side records, worker operation and escalation ownership in an authorized staging tenant.
 - **Pending** · Evaluate the agreed paid model on independently labeled, authorized redacted cases including cost and latency.
 - **Pending** · Exercise production-like backup, restoration, reconciliation and rollback, review secrets, tenant access and retention, and complete legal/compliance review.

@@ -98,3 +98,46 @@ def test_approved_job_shows_id(desk, sample, status, tickets):
     page.wait_for_selector("#review ." + status)
     assert re.search(r"Job\s+[0-9a-f-]{36}", page.inner_text("#trace code"))
     assert f"1 attempt · {tickets} ticket" in page.inner_text(".ticket")
+
+
+def test_saved_benchmark_is_local_and_separates_measurements(desk):
+    page, _ = desk
+    requests = []
+    page.on("request", lambda req: requests.append(req.method))
+    page.click("#bench")
+    dialog = page.get_by_role("dialog", name="Evidence checks")
+    dialog.wait_for()
+    assert dialog.locator("thead th").all_text_contents() == [
+        "Measure",
+        "FixtureFirst hit",
+        "FixtureRules",
+        "HybridRules + Gemini",
+    ]
+    assert dialog.locator("tbody td").all_text_contents() == [
+        "14/34",
+        "28/34",
+        "30/34",
+        "19/19",
+        "2/19",
+        "0/19",
+        "34/34",
+        "14/34",
+        "12/34",
+        "14/34",
+        "12/14",
+        "12/12",
+    ]
+    text = dialog.inner_text()
+    assert "GEMINI 3.5 FLASH-LITE" in text
+    assert "14 held-out calls" in text and "962 ms" in text and "3,092.2 ms" in text
+    assert "pending" not in text.lower()
+    page.set_viewport_size({"width": 390, "height": 844})
+    dialog.locator("summary").click()
+    assert dialog.evaluate("(el) => el.scrollWidth <= el.clientWidth")
+    assert "727 tokens" in dialog.inner_text()
+    assert "17 drafts" in dialog.inner_text()
+    assert "10/10 passed" in dialog.inner_text()
+    assert "µs" in dialog.inner_text()
+    page.keyboard.press("Escape")
+    assert not dialog.is_visible()
+    assert requests == []
