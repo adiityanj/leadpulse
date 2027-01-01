@@ -1,9 +1,11 @@
 import asyncio
+import json
 import sqlite3
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 from uuid import uuid4
+from . import server
 from .policy import decide, FAQ, Gemini, SAMPLES
 from .server import create
 from .store import Store
@@ -26,6 +28,28 @@ def make(sample="Supported"):
 def review(c, r, action="approve", **changes):
     data = dict(action=action, route=r["route"], draft=r["draft"], revision=len(r["history"]))
     return c.post("/requests/" + r["id"], json=data | changes)
+
+
+def test_broken_fixture_report_does_not_block_staff_or_require_restart(
+    client, tmp_path, monkeypatch
+):
+    fixture = json.loads((server.ROOT / "results.json").read_bytes())
+    monkeypatch.setattr(server, "ROOT", tmp_path)
+    path = tmp_path / "results.json"
+    row = client.post("/requests", json=make()).json()
+    assert client.get("/desk").json()["report"] is None
+    summary = fixture["summary"]
+    for broken in (b"{", b"{}", json.dumps({"summary": summary | {"operations": [1]}}).encode()):
+        path.write_bytes(broken)
+        desk = client.get("/desk").json()
+        assert desk["report"] is None and desk["rows"][0]["id"] == row["id"]
+    assert review(client, row, "reject").status_code == 200
+    summary["unrelated"] = "omit from panel"
+    path.write_text(json.dumps(fixture), encoding="utf8")
+    restored = client.get("/desk").json()
+    assert restored["rows"][0]["state"] == "rejected"
+    assert restored["report"]["operations"] == summary["operations"]
+    assert "unrelated" not in restored["report"]
 
 
 def test_busy_writer_allows_desk_reads_and_retry_of_same_event(client):

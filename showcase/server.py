@@ -1,10 +1,10 @@
 import asyncio
-import json
 import logging
 import re
 import secrets
 import sqlite3
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
@@ -15,12 +15,54 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from pydantic import BaseModel, ConfigDict, StrictBool, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    NonNegativeInt,
+    StrictBool,
+    ValidationError,
+    field_validator,
+)
 
 from .policy import SAMPLES, FAQ, Fixture
 from .store import Store, is_busy
 
 ROOT = Path(__file__).parent
+
+
+class Timing(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+    n: NonNegativeInt
+    correct: NonNegativeInt
+    p50_us: float
+    p95_us: float
+
+
+Counts = tuple[NonNegativeInt, NonNegativeInt]
+
+
+class PanelSummary(BaseModel):
+    mode: Literal["fixture-v1"]
+    run: datetime
+    held_baseline: Timing
+    held_guarded: Timing
+    operations: Counts
+    duplicate: Counts
+    timeout: Counts
+    reject_write: Counts
+
+
+class FixtureReport(BaseModel):
+    summary: PanelSummary
+
+
+def panel_summary():
+    # The optional local benchmark must never prevent staff from opening the desk.
+    try:
+        data = (ROOT / "results.json").read_bytes()
+        return FixtureReport.model_validate_json(data, strict=True).summary
+    except (OSError, ValidationError):
+        return None
 
 
 class Input(BaseModel):
@@ -138,16 +180,13 @@ def create(path, staff, provider=None, worker=True):
 
     @app.get("/desk")
     def desk(t=Depends(tenant)):
-        report = ROOT / "results.json"
         return dict(
             rows=store.rows(t),
             samples=SAMPLES,
             faq=FAQ,
             mode=provider.name,
             healthy=app.state.healthy,
-            report=json.loads(report.read_text(encoding="utf8"))["summary"]
-            if report.exists()
-            else None,
+            report=panel_summary(),
         )
 
     @app.post("/requests")

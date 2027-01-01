@@ -22,6 +22,8 @@ Select **Supported**, check consent, submit and inspect the source before approv
 
 Evaluation overwrites the two tracked report files, using a temporary database. Run between demos. Timing and timestamp differences are expected. The evaluator exits nonzero on failed operational drills. Inspect the decision table for regressions separately.
 
+If the local fixture report is missing, unreadable or malformed, the desk keeps working and the saved comparison remains visible. Restore or regenerate the report, then reload the desk and sign in again to see the local metrics.
+
 ### Rejection regression checks
 
 After a web asset update, reload the desk and sign in again. Existing SQLite rows need no migration. In **Review**, the job field says **Awaiting approval**. Rejecting a request closes it immediately. The history shows **Rejected · no job created** with zero attempts and zero tickets. Replay preserves that state. A delivered or failed integration retains its actual job ID.
