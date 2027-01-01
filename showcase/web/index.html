@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>LeadPulse · Reliability Showcase</title>
+    <link rel="stylesheet" href="/assets/style.css" />
+    <script defer src="/assets/desk.js"></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <strong
+          ><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+            <rect width="32" height="32" rx="9" fill="#8be1be" />
+            <path
+              d="M4 17h6l3-9 5 16 3-9h7"
+              fill="none"
+              stroke="#123836"
+              stroke-width="2.5"
+            />
+          </svg>
+          LeadPulse</strong
+        >
+        Reliability Showcase
+      </div>
+      <span id="mode">Local review desk</span>
+    </header>
+    <form id="login" class="card">
+      <small>STAFF ACCESS</small>
+      <h1>Open the review desk</h1>
+      <p>Use the temporary key from your local terminal.</p>
+      <label
+        >Staff key<input
+          type="password"
+          required
+          id="key"
+          autocomplete="off" /></label
+      ><button class="primary">Open desk →</button>
+    </form>
+    <p role="alert" id="error" hidden></p>
+    <main hidden>
+      <nav>
+        <div>
+          <small>KITEBOARD / SYNTHETIC WORKSPACE</small>
+          <h1>Request desk</h1>
+        </div>
+        <div>
+          <button id="bench">Evaluation ↗</button>
+          <button id="lock">Lock</button>
+        </div>
+      </nav>
+      <div class="grid">
+        <aside>
+          <section class="card">
+            <h2>New request</h2>
+            <div id="choices"></div>
+            <p id="preview"></p>
+            <label class="check"
+              ><input type="checkbox" id="consent" /> I consent to this
+              synthetic intake.</label
+            >
+            <button class="primary full" id="submit">Submit request →</button>
+          </section>
+          <section class="card">
+            <h2>Queue <span id="total"></span></h2>
+            <select id="filter" aria-label="Filter queue">
+              <option value="">All requests</option>
+              <option value="review">Needs review</option>
+              <option value="exception">Exceptions</option>
+            </select>
+            <div id="items"></div>
+          </section>
+        </aside>
+        <div>
+          <section class="card" id="review">
+            <small>STAFF REVIEW</small>
+            <h2>Select a sample to begin</h2>
+            <p>Only approved responses reach the local sandbox.</p>
+          </section>
+          <section class="card" id="trace" hidden></section>
+        </div>
+      </div>
+      <footer>
+        Synthetic data only · Local sandbox · No customer messages
+      </footer>
+    </main>
+    <dialog id="report">
+      <button id="close">Close</button><small>MEASURED RESULTS</small>
+      <h2>Fixture evaluation</h2>
+      <div id="metrics"></div>
+    </dialog>
+  </body>
+</html>
