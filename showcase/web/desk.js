@@ -40,6 +40,12 @@ function choose(name) {
 function pill(r) {
   return '<span class="pill ' + r.state + '">' + r.state + "</span>";
 }
+function jobLabel(r) {
+  if (r.job) return r.job;
+  if (r.state === "review") return "Awaiting approval";
+  if (r.state === "rejected") return "Rejected · no job created";
+  return "Job ID unavailable";
+}
 function render() {
   const list = desk.rows.filter(
     (r) => !$("filter").value || r.state === $("filter").value,
@@ -65,18 +71,28 @@ function render() {
     $("items").append(button);
   }
   if (!list.length) $("items").textContent = "No matching requests";
-  const r = desk.rows.find((x) => x.id === selected);
+  const r = list.find((x) => x.id === selected);
+  $("trace").hidden = !r;
+  $("review").hidden = !r && desk.rows.length > 0;
   if (!r) return;
   const open = r.state === "review";
+  const noSource = open
+    ? "No verified source. Route to a specialist or write a manual reply."
+    : "No verified source.";
+  const draftLabel = open
+    ? "Response to sandbox · synthetic text only"
+    : r.state === "rejected" ? "Rejected draft" : "Approved response";
   $("review").innerHTML = `
  <div class="row"><small>STAFF REVIEW / ${esc(r.intent.toUpperCase())}</small>${pill(r)}</div>
  <h2>${esc(r.text)}</h2>
  <p>${r.citation ? "Suggested reply" : "Abstained"} · ${esc(r.reason)} · ${esc(r.mode)}</p>
- ${r.sources.map((id) => "<blockquote><b>" + esc(id) + "</b> &nbsp;" + esc(desk.faq[id][1]) + "</blockquote>").join("") || "<p>No verified source. Route to a specialist or write a manual reply.</p>"}
- <label>${open ? "Response to sandbox · synthetic text only" : "Reviewed response"}<textarea id="draft" maxlength="350" ${open ? "" : "readonly"} placeholder="No suggestion · manual review required"></textarea></label>
+ ${r.sources.map((id) => "<blockquote><b>" + esc(id) + "</b> &nbsp;" + esc(desk.faq[id][1]) + "</blockquote>").join("") || "<p>" + noSource + "</p>"}
+ <label>${draftLabel}<textarea id="draft" maxlength="350"></textarea></label>
  <div class="actions"><select aria-label="Team" id="route" ${open ? "" : "disabled"}><option>Support</option><option>Billing</option><option>Specialist</option></select>
  ${open ? '<button id="save">Save edits</button><button id="reject">Reject</button><button class="primary" id="approve">Approve → sandbox</button>' : ""}</div>`;
   $("draft").value = r.draft;
+  $("draft").readOnly = !open;
+  $("draft").placeholder = open ? "No suggestion · manual review required" : "No draft";
   $("route").value = r.route;
   if (open)
     for (const action of ["approve", "reject", "save"])
@@ -87,11 +103,10 @@ function render() {
           route: $("route").value,
           revision: r.history.length,
         });
-  $("trace").hidden = false;
   $("trace").innerHTML = `
  <div class="row"><h2>Event history</h2><button id="replay">Replay duplicate</button></div>
- <code>Request &nbsp;${r.id}<br>Job &nbsp; &nbsp; &nbsp;${r.job || "Awaiting approval"}</code>
- <div class="ticket"><b>Sandbox helpdesk</b> · ${r.attempts} attempts · ${r.ticket ? "1 ticket" : "0 tickets"}
+ <code>Request &nbsp;${esc(r.id)}<br>Job &nbsp; &nbsp; &nbsp;${esc(jobLabel(r))}</code>
+ <div class="ticket"><b>Sandbox helpdesk</b> · ${r.attempts} ${r.attempts === 1 ? "attempt" : "attempts"} · ${r.ticket ? "1 ticket" : "0 tickets"}
  ${r.ticket ? "<br>" + esc(r.ticket.route) + " / " + esc(r.ticket.response) : ""}
  ${r.state === "exception" ? "<br>Exception · staff reconciliation required" : ""}</div>
  <ol>${r.history.map((h) => "<li><time>" + new Date(h.at * 1000).toLocaleTimeString("en-GB") + "</time>" + esc(h.message) + "</li>").join("")}</ol>`;
@@ -153,7 +168,7 @@ $("login").onsubmit = async (e) => {
 $("filter").onchange = () => {
   selected =
     desk.rows.find((r) => !$("filter").value || r.state === $("filter").value)
-      ?.id || selected;
+      ?.id;
   render();
 };
 $("lock").onclick = () => location.reload();
@@ -206,7 +221,7 @@ $("bench").onclick = () => {
     s.timeout.join("/") +
     " recovered · exceptions " +
     s.reject_write.join("/") +
-    " identified.</p><p>Showcase pytest snapshot · 17 passed on 1 Jan 2027.</p><p>Rule-based simulation. Timings exclude HTTP and delivery. Live model evaluation pending.</p>";
+    " identified.</p><p>Showcase pytest snapshot · 22 passed on 1 Jan 2027, including 4 browser tests.</p><p>Rule-based simulation. Timings exclude HTTP and delivery. Live model evaluation pending.</p>";
   $("report").showModal();
 };
 $("close").onclick = () => $("report").close();
