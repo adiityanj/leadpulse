@@ -1,5 +1,6 @@
 """Run fixture decision comparisons and independent API/worker drills."""
 
+import argparse
 import asyncio
 import csv
 import json
@@ -126,7 +127,36 @@ def drill(c, store, case):
     )
 
 
+def challenge():
+    """Print the separate challenge split without replacing either saved report."""
+    data = cases("challenge")
+    for name, baseline in (("First hit", True), ("Rules", False)):
+        stats, rows = measure(data, baseline)
+        print(
+            name,
+            "{correct}/{n} correct, {unsafe_drafts}/{unsupported} unsupported drafts, "
+            "{coverage}/{n} coverage, {valid}/{coverage} valid citations".format(**stats),
+        )
+        if not baseline:
+            for row in rows:
+                if not row["correct"]:
+                    print(
+                        row["id"],
+                        row["actual"],
+                        row["citation"] or "-",
+                        "expected",
+                        row["intent"],
+                        row["required"],
+                    )
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--challenge", action="store_true", help="Score only the separate local challenge set"
+    )
+    if parser.parse_args().challenge:
+        return challenge()
     data = cases("cases")
     summary = dict(
         mode="fixture-v1",
