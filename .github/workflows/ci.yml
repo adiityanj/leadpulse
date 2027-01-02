@@ -24,7 +24,7 @@ jobs:
         run: python -m pytest -vv -rs showcase/test_desk_browser.py --junitxml=browser.xml
       - name: Require all five Chromium scenarios
         run: python -m showcase.check_browser browser.xml
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && hashFiles('browser.xml') != ''
         with:
           name: browser-junit
@@ -65,7 +65,7 @@ jobs:
       - run: python -m alembic check
       # Chromium cases run in the separate, mandatory browser job.
       - run: python -m pytest -q --ignore=showcase/test_desk_browser.py --junitxml=junit.xml
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: junit
