@@ -9,6 +9,19 @@ import pytest
 from . import evaluate
 
 
+def test_rerun_reproduces_all_ten_sandbox_traces_in_temporary_files(tmp_path, monkeypatch):
+    published = json.loads((evaluate.ROOT / "results.json").read_bytes())
+    for name in ("cases-v1.psv", "operations-v1.psv"):
+        (tmp_path / name).write_bytes((evaluate.ROOT / name).read_bytes())
+    monkeypatch.setattr(evaluate, "ROOT", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["evaluate"])
+    evaluate.main()
+    actual = json.loads((tmp_path / "results.json").read_bytes())
+    assert actual["summary"]["operations"] == [10, 10]
+    assert actual["operations"] == published["operations"]
+    assert "O10|extra_field|422" in (tmp_path / "REPORT.md").read_text(encoding="utf8")
+
+
 @pytest.mark.parametrize("split", ["dev", "held"])
 @pytest.mark.parametrize("method", ["baseline", "guarded"])
 def test_fixture_matches_published_decisions_and_counts(split, method):

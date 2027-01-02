@@ -68,7 +68,15 @@ def measure(data, baseline):
     ), details
 
 
-def drill(c, store, case):
+def drill(case):
+    # An earlier failure must never leave a queued job for the next drill.
+    with TemporaryDirectory() as tmp:
+        app = create(Path(tmp) / "run.db", {"first": "a", "second": "b"}, worker=False)
+        with TestClient(app, headers={"Authorization": "Bearer first"}) as client:
+            return run_drill(client, app.state.store, case)
+
+
+def run_drill(c, store, case):
     data = dict(sample=case["sample"], consent=True, id=str(UUID(int=int(case["id"][1:]))))
     scenario = case["scenario"]
     patch = {
@@ -175,12 +183,9 @@ def main():
                 [x for x in data if x["split"] == split], name == "baseline"
             )
     ops = []
-    with TemporaryDirectory() as tmp:
-        app = create(Path(tmp) / "run.db", {"first": "a", "second": "b"}, worker=False)
-        with TestClient(app, headers={"Authorization": "Bearer first"}) as c:
-            for case in cases("operations"):
-                result = drill(c, app.state.store, case)
-                ops.append(case | result | dict(passed=result["actual"] == case["expected"]))
+    for case in cases("operations"):
+        result = drill(case)
+        ops.append(case | result | dict(passed=result["actual"] == case["expected"]))
     summary["operations"] = [sum(x["passed"] for x in ops), len(ops)]
     for name in ("duplicate", "timeout", "reject_write"):
         group = [x for x in ops if x["scenario"] == name]
