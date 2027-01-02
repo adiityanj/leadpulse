@@ -4,7 +4,29 @@ import hashlib
 import json
 import sys
 
+import pytest
+
 from . import evaluate
+
+
+@pytest.mark.parametrize("split", ["dev", "held"])
+@pytest.mark.parametrize("method", ["baseline", "guarded"])
+def test_fixture_matches_published_decisions_and_counts(split, method):
+    published = json.loads((evaluate.ROOT / "results.json").read_bytes())
+    key = f"{split}_{method}"
+    cases = [row for row in evaluate.cases("cases") if row["split"] == split]
+    stats, rows = evaluate.measure(cases, baseline=method == "baseline")
+    saved = published["rows"][key]
+    assert len(rows) == len(saved) == (10 if split == "dev" else 34)
+    # Timings vary by machine. Compare all decision fields, including retrieved
+    # IDs and quote text, so compensating changes cannot hide behind averages.
+    for actual, expected in zip(rows, saved, strict=True):
+        assert actual == {**expected, "us": actual["us"]}, actual["id"]
+    assert stats == {
+        **published["summary"][key],
+        "p50_us": stats["p50_us"],
+        "p95_us": stats["p95_us"],
+    }
 
 
 def test_challenge_cli_preserves_saved_benchmark(tmp_path, monkeypatch, capsys):
