@@ -11,6 +11,14 @@ from fastapi import HTTPException
 from .policy import SAMPLES
 
 
+def is_busy(exc):
+    # Extended SQLite error codes carry the primary result in the low byte.
+    return (getattr(exc, "sqlite_errorcode", 0) & 0xFF) in (
+        sqlite3.SQLITE_BUSY,
+        sqlite3.SQLITE_LOCKED,
+    )
+
+
 def event(row, message):
     row["history"].append(dict(at=time(), message=message))
 
@@ -27,9 +35,9 @@ class Store:
         """)
 
     @contextmanager
-    def tx(self):
+    def tx(self, *, write=True):
         with closing(sqlite3.connect(self.path, timeout=1)) as db, db:
-            db.execute("BEGIN IMMEDIATE")
+            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             yield db
 
     def get(self, db, t, i):
@@ -44,7 +52,7 @@ class Store:
         )
 
     def rows(self, t):
-        with self.tx() as db:
+        with self.tx(write=False) as db:
             return [
                 dict(json.loads(body), ticket=json.loads(payload) if payload else None)
                 for body, payload in db.execute(
@@ -153,17 +161,23 @@ class Store:
         if not claim:
             return
         t, r = claim
+        delay = 0
         try:
             state, message = await asyncio.wait_for(self.sandbox(t, r), timeout=0.6)
-        except TimeoutError:
-            delay = 2 ** r["attempts"]
-            state, message = (
-                ("retry", f"Acknowledgement timed out · retry in {delay}s")
-                if r["attempts"] < 3
-                else ("exception", "Timeout budget exhausted")
-            )
         except Exception as exc:
-            state, message = "exception", "Connector error · " + type(exc).__name__
+            if isinstance(exc, TimeoutError):
+                message = "Acknowledgement timed out"
+            elif isinstance(exc, sqlite3.OperationalError) and is_busy(exc):
+                message = "Sandbox database busy"
+            else:
+                message = None
+            if message is None:
+                state, message = "exception", "Connector error · " + type(exc).__name__
+            elif r["attempts"] >= 3:
+                state, message = "exception", message + " · retry budget exhausted"
+            else:
+                delay = 2 ** r["attempts"]
+                state, message = "retry", f"{message} · retry in {delay}s"
         with self.tx() as db:
             current = self.get(db, t, r["id"])
             if current["state"] != "sending" or current["attempts"] != r["attempts"]:

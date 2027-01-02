@@ -22,6 +22,8 @@ Select **Supported**, check consent, submit and inspect the source before approv
 
 Evaluation overwrites the two tracked report files, using a temporary database. Run between demos. Timing and timestamp differences are expected. The evaluator exits nonzero on failed operational drills. Inspect the decision table for regressions separately.
 
+If the local fixture report is missing, unreadable or malformed, the desk keeps working and the saved comparison remains visible. Restore or regenerate the report, then reload the desk and sign in again to see the local metrics.
+
 ### Rejection regression checks
 
 After a web asset update, reload the desk and sign in again. Existing SQLite rows need no migration. In **Review**, the job field says **Awaiting approval**. Rejecting a request closes it immediately. The history shows **Rejected · no job created** with zero attempts and zero tickets. Replay preserves that state. A delivered or failed integration retains its actual job ID.
@@ -48,7 +50,7 @@ Browser / synthetic sample + consent + UUID
        v
   local polling worker -> sandbox tickets keyed by tenant + job
        | confirmed -> delivered
-       | lost acknowledgement -> backoff -> retry same job
+       | lost acknowledgement or busy sandbox -> backoff -> retry same job
        | permanent error or exhausted attempts -> staff exceptions
 ```
 
@@ -63,6 +65,10 @@ The existing [callback form](../static/intake.html), [webhook and staff code](..
 - The fixture only quotes approved text. Multiple policies, insufficient detail, recognized injection patterns and mismatched evidence fail closed on the demonstrated examples. The browser escapes rendered strings. No tool dispatcher exists. Keyword filters are incomplete. The public API cannot accept arbitrary inbound prose. Staff edits are stored locally in plain text with basic pattern rejection, which cannot reliably detect sensitive data. Use synthetic text only.
 
 ### Delivery semantics
+
+Overlapping submissions with the same tenant and event ID wait for the first intake to finish before checking for an existing decision. This avoids redundant suggestions within one desk process. A crash or failed write before the decision commits can still require another suggestion.
+
+Desk reads use a snapshot without reserving the writer. A busy database can return HTTP 503 with a one-second retry hint. Retry intake with the same event ID. In the desk, leave the sample selected and press **Submit request** again. For an uncertain review outcome, reload and check the history before retrying.
 
 SQLite BEGIN IMMEDIATE serializes local transitions. Approval and job assignment commit together. The worker polls every 250 ms and claims a five-second lease. The mock helpdesk commits separately with a unique tenant/job key. Timeout deliberately delays acknowledgement after commit beyond the 600 ms async deadline. Two- and four-second backoffs allow at most three attempts. An expired lease is reclaimable on restart. After exhaustion or simulated 422, inspect **Exceptions**, compare job and ticket and reconcile manually. Inbound replay never reopens an exception. The worker timeout covers the asynchronous connector wait. Synchronous local SQLite operations have their own lock timeout.
 

@@ -1,7 +1,11 @@
 import asyncio
+import json
+import sqlite3
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from uuid import uuid4
+from . import server
 from .policy import decide, FAQ, Gemini, SAMPLES
 from .server import create
 from .store import Store
@@ -24,6 +28,43 @@ def make(sample="Supported"):
 def review(c, r, action="approve", **changes):
     data = dict(action=action, route=r["route"], draft=r["draft"], revision=len(r["history"]))
     return c.post("/requests/" + r["id"], json=data | changes)
+
+
+def test_broken_fixture_report_does_not_block_staff_or_require_restart(
+    client, tmp_path, monkeypatch
+):
+    fixture = json.loads((server.ROOT / "results.json").read_bytes())
+    monkeypatch.setattr(server, "ROOT", tmp_path)
+    path = tmp_path / "results.json"
+    row = client.post("/requests", json=make()).json()
+    assert client.get("/desk").json()["report"] is None
+    summary = fixture["summary"]
+    for broken in (b"{", b"{}", json.dumps({"summary": summary | {"operations": [1]}}).encode()):
+        path.write_bytes(broken)
+        desk = client.get("/desk").json()
+        assert desk["report"] is None and desk["rows"][0]["id"] == row["id"]
+    assert review(client, row, "reject").status_code == 200
+    summary["unrelated"] = "omit from panel"
+    path.write_text(json.dumps(fixture), encoding="utf8")
+    restored = client.get("/desk").json()
+    assert restored["rows"][0]["state"] == "rejected"
+    assert restored["report"]["operations"] == summary["operations"]
+    assert "unrelated" not in restored["report"]
+
+
+def test_busy_writer_allows_desk_reads_and_retry_of_same_event(client):
+    data = make()
+    store = client.app.state.store
+    with store.tx():
+        assert client.get("/desk").json()["rows"] == []
+        blocked = client.post("/requests", json=data)
+        assert blocked.status_code == 503
+        assert blocked.headers["retry-after"] == "1"
+        assert "retry" in blocked.json()["detail"].lower()
+    assert store.rows("a") == []
+    assert client.post("/requests", json=data).status_code == 200
+    (row,) = store.rows("a")
+    assert row["id"] == data["id"] and len(row["history"]) == 2
 
 
 def test_staff(client):
@@ -83,6 +124,43 @@ def test_invalid(client, patch):
     assert not client.get("/desk").json()["rows"]
 
 
+async def test_overlapping_intake_runs_one_suggestion_per_tenant_and_id(tmp_path):
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    questions = []
+
+    class SlowFixture:
+        name = "slow-fixture"
+
+        async def suggest(self, text):
+            questions.append(text)
+            if len(questions) == 1:
+                entered.set()
+                await release.wait()
+            return decide(text)
+
+    app = create(tmp_path / "desk.db", {"synthetic-a": "a", "synthetic-b": "b"}, SlowFixture())
+    data = make()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver", headers=A
+    ) as c:
+        async with asyncio.timeout(5):
+            first = asyncio.create_task(c.post("/requests", json=data))
+            await entered.wait()
+            replay = asyncio.create_task(c.post("/requests", json=data))
+            conflict = asyncio.create_task(c.post("/requests", json=data | {"sample": "Unsafe"}))
+            # A different tenant must progress while the first decision is pending.
+            other = await c.post("/requests", headers=B, json=data)
+            release.set()
+            original, duplicate, rejected = await asyncio.gather(first, replay, conflict)
+
+    assert questions == [SAMPLES["Supported"]] * 2
+    assert other.status_code == original.status_code == duplicate.status_code == 200
+    assert rejected.status_code == 409
+    assert duplicate.json()["history"][:-1] == original.json()["history"]
+    assert len(app.state.store.rows("a")) == len(app.state.store.rows("b")) == 1
+
+
 def test_tenants(client):
     data = make()
     r = client.post("/requests", json=data).json()
@@ -121,6 +199,43 @@ async def test_failures(client, sample, state, monkeypatch):
         assert row["ticket"] is None
 
 
+async def test_busy_sandbox_retries_original_job(client, monkeypatch):
+    row = client.post("/requests", json=make()).json()
+    job = review(client, row).json()["job"]
+    store = client.app.state.store
+    sandbox = store.sandbox
+
+    async def contended(tenant, claimed):
+        with store.tx():
+            return await sandbox(tenant, claimed)
+
+    monkeypatch.setattr(store, "sandbox", contended)
+    await store.tick()
+    (waiting,) = store.rows("a")
+    assert waiting["state"] == "retry" and waiting["ticket"] is None
+    assert "busy" in waiting["history"][-1]["message"]
+    monkeypatch.setattr("showcase.store.time", lambda: waiting["due"])
+    await Store(store.path).tick()
+    (result,) = store.rows("a")
+    assert result["state"] == "delivered" and result["attempts"] == 2
+    assert result["ticket"]["id"] == job
+
+
+async def test_non_lock_sandbox_error_stops_without_exposing_details(client, monkeypatch):
+    row = client.post("/requests", json=make()).json()
+    review(client, row)
+    store = client.app.state.store
+
+    async def broken(*args):
+        raise sqlite3.OperationalError("internal detail")
+
+    monkeypatch.setattr(store, "sandbox", broken)
+    await store.tick()
+    (result,) = store.rows("a")
+    assert result["state"] == "exception" and result["attempts"] == 1
+    assert "internal detail" not in str(result["history"])
+
+
 async def test_crash(client, monkeypatch):
     r = client.post("/requests", json=make()).json()
     review(client, r)
@@ -135,6 +250,48 @@ async def test_crash(client, monkeypatch):
         and row["attempts"] == 2
         and row["ticket"]["id"] == claimed["job"]
     )
+
+
+async def test_late_attempt_cannot_overwrite_recovered_delivery(client, monkeypatch):
+    row = client.post("/requests", json=make()).json()
+    job = review(client, row).json()["job"]
+    original = client.app.state.store
+    restarted = Store(original.path)
+
+    async def late_failure(tenant, claimed):
+        # The first worker stalls past its lease. Another worker finishes the job.
+        monkeypatch.setattr("showcase.store.time", lambda: claimed["due"])
+        await restarted.tick()
+        return "exception", "Stale result"
+
+    monkeypatch.setattr(original, "sandbox", late_failure)
+    await original.tick()
+    (result,) = restarted.rows("a")
+    assert result["state"] == "delivered" and result["attempts"] == 2
+    assert result["job"] == result["ticket"]["id"] == job
+    assert result["history"][-1]["message"] == "Sandbox created ticket"
+
+
+async def test_final_lease_expiry_preserves_ticket_for_reconciliation(client, monkeypatch):
+    data = make()
+    row = client.post("/requests", json=data).json()
+    job = review(client, row).json()["job"]
+    store = client.app.state.store
+    for attempt in range(1, 4):
+        tenant, claimed = store.claim()
+        assert claimed["attempts"] == attempt and claimed["job"] == job
+        assert store.claim() is None
+        if attempt == 3:
+            await store.sandbox(tenant, claimed)  # Lost the final acknowledgement.
+        monkeypatch.setattr("showcase.store.time", lambda now=claimed["due"]: now)
+        store = Store(store.path)
+
+    await store.tick()
+    replay = client.post("/requests", json=data).json()
+    assert replay["state"] == "exception" and store.claim() is None
+    (result,) = store.rows("a")
+    assert result["attempts"] == 3 and result["ticket"]["id"] == job
+    assert result["history"][-2]["message"] == "Lease expired · reconcile sandbox"
 
 
 async def test_exhaustion(client, monkeypatch):
