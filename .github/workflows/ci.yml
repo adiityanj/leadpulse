@@ -5,7 +5,8 @@ permissions:
 jobs:
   browser:
     name: Synthetic desk (Chromium)
-    runs-on: ubuntu-latest
+    # Playwright 1.58 has no headless shell for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +25,7 @@ jobs:
       - name: Require all five Chromium scenarios
         run: python -m showcase.check_browser browser.xml
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && hashFiles('browser.xml') != ''
         with:
           name: browser-junit
           path: browser.xml
