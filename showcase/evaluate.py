@@ -123,6 +123,7 @@ def run_drill(c, store, case):
         return dict(actual=str(result.status_code) if unchanged(store, r) else "unexpected write")
     if result.status_code != 200:
         return dict(actual=str(result.status_code))
+    job = result.json()["job"]
     asyncio.run(store.tick())
     if store.rows("a")[0]["state"] == "retry":
         import time
@@ -131,24 +132,29 @@ def run_drill(c, store, case):
         asyncio.run(store.tick())
     if scenario == "duplicate":
         c.post("/requests", json=data).raise_for_status()
-    row = store.rows("a")[0]
-    with store.tx() as db:
-        count = db.execute(
-            "SELECT COUNT(*) FROM tickets WHERE tenant=? AND job=?", ("a", row["job"])
-        ).fetchone()[0]
+    rows = store.rows("a")
+    if len(rows) != 1:
+        return dict(actual="effect mismatch")
+    row = rows[0]
+    with store.tx(write=False) as db:
+        # Each drill has its own file. Count even orphaned or foreign effects.
+        count = db.execute("SELECT COUNT(*) FROM tickets").fetchone()[0]
+        requests = db.execute("SELECT COUNT(*) FROM requests").fetchone()[0]
+    expected_ticket = None
+    if case["expected"] == "delivered":
+        expected_ticket = dict(id=job, route=r["route"], response=r["draft"])
     expected_attempts = 0 if action == "reject" else 2 if data["sample"] == "Timeout" else 1
     ok = (
-        row["id"] == r["id"]
-        and count == int(case["expected"] == "delivered")
+        requests == 1
+        and row["id"] == r["id"]
+        and row["job"] == job
+        and row["ticket"] == expected_ticket
+        and count == int(expected_ticket is not None)
         and row["attempts"] == expected_attempts
         and (row["job"] is None) == (action == "reject")
     )
     if scenario == "duplicate":
-        ok = (
-            ok
-            and row["history"][-1]["message"].startswith("Duplicate")
-            and sum(x["id"] == r["id"] for x in store.rows("a")) == 1
-        )
+        ok = ok and row["history"][-1]["message"].startswith("Duplicate")
     return dict(
         actual=row["state"] if ok else "effect mismatch",
         attempts=row["attempts"],

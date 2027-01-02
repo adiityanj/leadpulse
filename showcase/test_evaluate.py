@@ -7,10 +7,28 @@ import sys
 import pytest
 
 from . import evaluate
+from .store import Store
 
 
 def operation(scenario):
     return next(row for row in evaluate.cases("operations") if row["scenario"] == scenario)
+
+
+@pytest.mark.parametrize("fault", ["route", "response", "extra_ticket"])
+def test_delivery_requires_the_exact_approved_effect(monkeypatch, fault):
+    sandbox = Store.sandbox
+
+    async def corrupted(store, tenant, claimed):
+        if fault == "extra_ticket":
+            await sandbox(store, "b", claimed)
+        if fault == "route":
+            claimed = dict(claimed, route="Specialist")
+        if fault == "response":
+            claimed = dict(claimed, draft="Unapproved response")
+        return await sandbox(store, tenant, claimed)
+
+    monkeypatch.setattr(Store, "sandbox", corrupted)
+    assert evaluate.drill(operation("duplicate"))["actual"] == "effect mismatch"
 
 
 def test_invalid_intake_cannot_pass_on_a_later_review_error(monkeypatch):
