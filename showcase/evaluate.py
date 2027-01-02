@@ -76,6 +76,19 @@ def drill(case):
             return run_drill(client, app.state.store, case)
 
 
+def unchanged(store, original=None):
+    """Denied operations must leave exactly the expected intake and no tickets."""
+    with store.tx(write=False) as db:
+        requests = db.execute("SELECT tenant,id,body FROM requests").fetchall()
+        if db.execute("SELECT 1 FROM tickets LIMIT 1").fetchone():
+            return False
+    if original is None:
+        return not requests
+    return [(t, i, json.loads(body)) for t, i, body in requests] == [
+        ("a", original["id"], original)
+    ]
+
+
 def run_drill(c, store, case):
     data = dict(sample=case["sample"], consent=True, id=str(UUID(int=int(case["id"][1:]))))
     scenario = case["scenario"]
@@ -85,20 +98,29 @@ def run_drill(c, store, case):
         "extra_field": {"tenant": "b"},
     }
     res = c.post("/requests", json=data | patch.get(scenario, {}))
+    if scenario in patch:
+        if res.status_code == 200:
+            return dict(actual="invalid intake accepted")
+        return dict(actual=str(res.status_code) if unchanged(store) else "unexpected write")
     if res.status_code != 200:
-        return dict(actual=str(res.status_code))
+        return dict(actual=f"intake failed ({res.status_code})")
     r = res.json()
+    if r["id"] != data["id"] or r["state"] != "review" or not unchanged(store, r):
+        return dict(actual="intake mismatch")
     other = {"Authorization": "Bearer second"}
     if scenario == "foreign_read":
-        return dict(
-            actual="hidden" if c.get("/desk", headers=other).json()["rows"] == [] else "visible"
-        )
+        response = c.get("/desk", headers=other)
+        if response.status_code != 200 or response.json()["rows"] != []:
+            return dict(actual="foreign desk check failed")
+        return dict(actual="hidden" if unchanged(store, r) else "unexpected write")
     action = "reject" if scenario == "reject" else "approve"
     result = c.post(
         "/requests/" + r["id"],
         headers=other if scenario == "foreign_write" else {},
         json=dict(action=action, draft=r["draft"], route=r["route"], revision=len(r["history"])),
     )
+    if scenario == "foreign_write":
+        return dict(actual=str(result.status_code) if unchanged(store, r) else "unexpected write")
     if result.status_code != 200:
         return dict(actual=str(result.status_code))
     asyncio.run(store.tick())

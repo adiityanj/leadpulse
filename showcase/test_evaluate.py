@@ -9,6 +9,35 @@ import pytest
 from . import evaluate
 
 
+def operation(scenario):
+    return next(row for row in evaluate.cases("operations") if row["scenario"] == scenario)
+
+
+def test_invalid_intake_cannot_pass_on_a_later_review_error(monkeypatch):
+    post = evaluate.TestClient.post
+
+    def skip_consent(client, path, **kwargs):
+        if path == "/requests":
+            kwargs["json"]["consent"] = True
+        return post(client, path, **kwargs)
+
+    # Unknown has no draft. Its approval would also produce HTTP 422.
+    monkeypatch.setattr(evaluate.TestClient, "post", skip_consent)
+    assert evaluate.drill(operation("consent"))["actual"] == "invalid intake accepted"
+
+
+def test_denied_review_cannot_hide_a_write(monkeypatch):
+    post = evaluate.TestClient.post
+
+    def write_before_denial(client, path, **kwargs):
+        if path.startswith("/requests/"):
+            post(client, path, json=kwargs["json"]).raise_for_status()
+        return post(client, path, **kwargs)
+
+    monkeypatch.setattr(evaluate.TestClient, "post", write_before_denial)
+    assert evaluate.drill(operation("foreign_write"))["actual"] == "unexpected write"
+
+
 def test_rerun_reproduces_all_ten_sandbox_traces_in_temporary_files(tmp_path, monkeypatch):
     published = json.loads((evaluate.ROOT / "results.json").read_bytes())
     for name in ("cases-v1.psv", "operations-v1.psv"):
