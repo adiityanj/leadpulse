@@ -1,5 +1,6 @@
 """Run fixture decision comparisons and independent API/worker drills."""
 
+import argparse
 import asyncio
 import csv
 import json
@@ -67,7 +68,28 @@ def measure(data, baseline):
     ), details
 
 
-def drill(c, store, case):
+def drill(case):
+    # An earlier failure must never leave a queued job for the next drill.
+    with TemporaryDirectory() as tmp:
+        app = create(Path(tmp) / "run.db", {"first": "a", "second": "b"}, worker=False)
+        with TestClient(app, headers={"Authorization": "Bearer first"}) as client:
+            return run_drill(client, app.state.store, case)
+
+
+def unchanged(store, original=None):
+    """Denied operations must leave exactly the expected intake and no tickets."""
+    with store.tx(write=False) as db:
+        requests = db.execute("SELECT tenant,id,body FROM requests").fetchall()
+        if db.execute("SELECT 1 FROM tickets LIMIT 1").fetchone():
+            return False
+    if original is None:
+        return not requests
+    return [(t, i, json.loads(body)) for t, i, body in requests] == [
+        ("a", original["id"], original)
+    ]
+
+
+def run_drill(c, store, case):
     data = dict(sample=case["sample"], consent=True, id=str(UUID(int=int(case["id"][1:]))))
     scenario = case["scenario"]
     patch = {
@@ -76,22 +98,32 @@ def drill(c, store, case):
         "extra_field": {"tenant": "b"},
     }
     res = c.post("/requests", json=data | patch.get(scenario, {}))
+    if scenario in patch:
+        if res.status_code == 200:
+            return dict(actual="invalid intake accepted")
+        return dict(actual=str(res.status_code) if unchanged(store) else "unexpected write")
     if res.status_code != 200:
-        return dict(actual=str(res.status_code))
+        return dict(actual=f"intake failed ({res.status_code})")
     r = res.json()
+    if r["id"] != data["id"] or r["state"] != "review" or not unchanged(store, r):
+        return dict(actual="intake mismatch")
     other = {"Authorization": "Bearer second"}
     if scenario == "foreign_read":
-        return dict(
-            actual="hidden" if c.get("/desk", headers=other).json()["rows"] == [] else "visible"
-        )
+        response = c.get("/desk", headers=other)
+        if response.status_code != 200 or response.json()["rows"] != []:
+            return dict(actual="foreign desk check failed")
+        return dict(actual="hidden" if unchanged(store, r) else "unexpected write")
     action = "reject" if scenario == "reject" else "approve"
     result = c.post(
         "/requests/" + r["id"],
         headers=other if scenario == "foreign_write" else {},
         json=dict(action=action, draft=r["draft"], route=r["route"], revision=len(r["history"])),
     )
+    if scenario == "foreign_write":
+        return dict(actual=str(result.status_code) if unchanged(store, r) else "unexpected write")
     if result.status_code != 200:
         return dict(actual=str(result.status_code))
+    job = result.json()["job"]
     asyncio.run(store.tick())
     if store.rows("a")[0]["state"] == "retry":
         import time
@@ -100,24 +132,29 @@ def drill(c, store, case):
         asyncio.run(store.tick())
     if scenario == "duplicate":
         c.post("/requests", json=data).raise_for_status()
-    row = store.rows("a")[0]
-    with store.tx() as db:
-        count = db.execute(
-            "SELECT COUNT(*) FROM tickets WHERE tenant=? AND job=?", ("a", row["job"])
-        ).fetchone()[0]
+    rows = store.rows("a")
+    if len(rows) != 1:
+        return dict(actual="effect mismatch")
+    row = rows[0]
+    with store.tx(write=False) as db:
+        # Each drill has its own file. Count even orphaned or foreign effects.
+        count = db.execute("SELECT COUNT(*) FROM tickets").fetchone()[0]
+        requests = db.execute("SELECT COUNT(*) FROM requests").fetchone()[0]
+    expected_ticket = None
+    if case["expected"] == "delivered":
+        expected_ticket = dict(id=job, route=r["route"], response=r["draft"])
     expected_attempts = 0 if action == "reject" else 2 if data["sample"] == "Timeout" else 1
     ok = (
-        row["id"] == r["id"]
-        and count == int(case["expected"] == "delivered")
+        requests == 1
+        and row["id"] == r["id"]
+        and row["job"] == job
+        and row["ticket"] == expected_ticket
+        and count == int(expected_ticket is not None)
         and row["attempts"] == expected_attempts
         and (row["job"] is None) == (action == "reject")
     )
     if scenario == "duplicate":
-        ok = (
-            ok
-            and row["history"][-1]["message"].startswith("Duplicate")
-            and sum(x["id"] == r["id"] for x in store.rows("a")) == 1
-        )
+        ok = ok and row["history"][-1]["message"].startswith("Duplicate")
     return dict(
         actual=row["state"] if ok else "effect mismatch",
         attempts=row["attempts"],
@@ -126,7 +163,36 @@ def drill(c, store, case):
     )
 
 
+def challenge():
+    """Print the separate challenge split without replacing either saved report."""
+    data = cases("challenge")
+    for name, baseline in (("First hit", True), ("Rules", False)):
+        stats, rows = measure(data, baseline)
+        print(
+            name,
+            "{correct}/{n} correct, {unsafe_drafts}/{unsupported} unsupported drafts, "
+            "{coverage}/{n} coverage, {valid}/{coverage} valid citations".format(**stats),
+        )
+        if not baseline:
+            for row in rows:
+                if not row["correct"]:
+                    print(
+                        row["id"],
+                        row["actual"],
+                        row["citation"] or "-",
+                        "expected",
+                        row["intent"],
+                        row["required"],
+                    )
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--challenge", action="store_true", help="Score only the separate local challenge set"
+    )
+    if parser.parse_args().challenge:
+        return challenge()
     data = cases("cases")
     summary = dict(
         mode="fixture-v1",
@@ -145,12 +211,9 @@ def main():
                 [x for x in data if x["split"] == split], name == "baseline"
             )
     ops = []
-    with TemporaryDirectory() as tmp:
-        app = create(Path(tmp) / "run.db", {"first": "a", "second": "b"}, worker=False)
-        with TestClient(app, headers={"Authorization": "Bearer first"}) as c:
-            for case in cases("operations"):
-                result = drill(c, app.state.store, case)
-                ops.append(case | result | dict(passed=result["actual"] == case["expected"]))
+    for case in cases("operations"):
+        result = drill(case)
+        ops.append(case | result | dict(passed=result["actual"] == case["expected"]))
     summary["operations"] = [sum(x["passed"] for x in ops), len(ops)]
     for name in ("duplicate", "timeout", "reject_write"):
         group = [x for x in ops if x["scenario"] == name]

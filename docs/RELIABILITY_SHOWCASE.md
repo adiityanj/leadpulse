@@ -22,6 +22,8 @@ Select **Supported**, check consent, submit and inspect the source before approv
 
 Evaluation overwrites the two tracked report files, using a temporary database. Run between demos. Timing and timestamp differences are expected. The evaluator exits nonzero on failed operational drills. Inspect the decision table for regressions separately.
 
+For a read-only evaluation of the [20-question challenge](../showcase/CHALLENGE.md), run `python -m showcase.evaluate --challenge`. This separate internal set has eight answerable questions and twelve requiring abstention. The fixture scored 13/20 and proposed five unsupported drafts. No Gemini measurement exists for these questions. Keep their scores separate from the saved comparison.
+
 If the local fixture report is missing, unreadable or malformed, the desk keeps working and the saved comparison remains visible. Restore or regenerate the report, then reload the desk and sign in again to see the local metrics.
 
 ### Rejection regression checks
@@ -35,6 +37,24 @@ The browser checks use a temporary SQLite file, a random loopback port, an ephem
 & $py -m playwright install chromium --only-shell
 & $py -m pytest showcase -q -rs
 ```
+
+### Verify CI results
+
+In [Backend](../.github/workflows/ci.yml), inspect both jobs for the same commit.
+
+- **Synthetic desk (Chromium)** installs Playwright 1.58 on Ubuntu 24.04 and runs the desk against a temporary loopback server. The JUnit check requires both rejection cases, successful and failed delivery, and the saved benchmark dialog to pass exactly once. A missing, duplicate or skipped required case fails the job. Look for `Verified 5 required Chromium cases.` and download `browser-junit` to inspect the individual outcomes.
+- **test** runs the remaining suite, including all 44 questions under both fixture methods, challenge regressions and ten isolated sandbox drills. The regression tests write reports to temporary storage, ignore variable timings and check each decision and trace. A matching aggregate score alone cannot pass the comparison. The artifact is `junit`.
+
+To reproduce the browser job after installing Playwright, run these commands from the repository root. Use a fresh report path to avoid reading stale results.
+
+```powershell
+$report = Join-Path $env:TEMP ("desk-" + [guid]::NewGuid() + ".xml")
+& $py -m pytest -vv -rs showcase/test_desk_browser.py "--junitxml=$report"
+if ($LASTEXITCODE -ne 0) { throw "Browser tests failed" }
+& $py -m showcase.check_browser $report
+```
+
+When intentionally renaming a scenario, review the expected names in [check_browser.py](../showcase/check_browser.py). Investigate case-level changes before updating any saved expectations. Keep historical measurements dated and version new question sets separately.
 
 ## What runs where
 

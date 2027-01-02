@@ -35,9 +35,20 @@ def desk(browser, tmp_path):
             while not server.started:
                 assert thread.is_alive() and time.monotonic() < deadline
                 time.sleep(0.01)
-            with browser.new_context() as context:
+            origin = f"http://127.0.0.1:{sock.getsockname()[1]}/"
+            blocked = []
+
+            def local_only(route):
+                if route.request.url.startswith(origin):
+                    return route.continue_()
+                # Never log a URL that could contain staff data.
+                blocked.append(route.request.resource_type)
+                route.abort()
+
+            with browser.new_context(service_workers="block") as context:
+                context.route("**/*", local_only)
                 page = context.new_page()
-                page.goto(f"http://127.0.0.1:{sock.getsockname()[1]}/")
+                page.goto(origin)
 
                 def login():
                     page.fill("#key", key)
@@ -46,6 +57,7 @@ def desk(browser, tmp_path):
 
                 login()
                 yield page, login
+                assert not blocked, f"Unexpected external requests: {blocked}"
         finally:
             server.should_exit = True
             thread.join(timeout=5)
